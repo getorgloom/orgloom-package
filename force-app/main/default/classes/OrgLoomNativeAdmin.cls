@@ -18,12 +18,15 @@ public with sharing class OrgLoomNativeAdmin {
     private static List<User> searchUsers(String term) {
         AccessSources sources=accessSources();
         // Filter before LIMIT so unassigned users cannot crowd eligible users out.
-        List<User> assigned=[SELECT Id,Name,Username FROM User WHERE IsActive=true AND (Name LIKE :term OR Username LIKE :term)
+        // The setup semi-join is internal. Return directory fields only from the
+        // final user-mode query, including when access comes only from assignments.
+        List<User> assigned=[SELECT Id FROM User WHERE IsActive=true AND (Name LIKE :term OR Username LIKE :term)
             AND Id IN (SELECT AssigneeId FROM PermissionSetAssignment WHERE PermissionSetId IN :sources.permissionSets AND IsActive=true)
             ORDER BY Name,Id LIMIT 50];
-        if(sources.profiles.isEmpty())return assigned;
-        Set<Id> ids=mergeUserIds(assigned,[SELECT Id FROM User WHERE IsActive=true AND ProfileId IN :sources.profiles AND (Name LIKE :term OR Username LIKE :term) ORDER BY Name,Id LIMIT 50]);
-        return [SELECT Id,Name,Username FROM User WHERE Id IN :ids ORDER BY Name,Id LIMIT 50];
+        List<User> profileUsers=new List<User>();
+        if(!sources.profiles.isEmpty())profileUsers=[SELECT Id FROM User WHERE IsActive=true AND ProfileId IN :sources.profiles AND (Name LIKE :term OR Username LIKE :term) ORDER BY Name,Id LIMIT 50];
+        Set<Id> ids=mergeUserIds(assigned,profileUsers);
+        return [SELECT Id,Name,Username FROM User WHERE Id IN :ids AND IsActive=true AND (Name LIKE :term OR Username LIKE :term) WITH USER_MODE ORDER BY Name,Id LIMIT 50];
     }
     @TestVisible private static Set<Id> mergeUserIds(List<User> assigned,List<User> profileUsers) {
         // Map.keySet() is read-only. Copy it before merging profile-based access.
@@ -33,9 +36,10 @@ public with sharing class OrgLoomNativeAdmin {
     }
     private static User targetUser(String value) {
         Id id=(Id)value;
-        List<User> found=[SELECT Id,Name,IsActive,ProfileId FROM User WHERE Id=:id AND IsActive=true LIMIT 1];
+        List<User> found=[SELECT Id FROM User WHERE Id=:id AND IsActive=true WITH USER_MODE LIMIT 1];
         AccessSources sources=accessSources();
-        if(found.isEmpty()||(!sources.profiles.contains(found[0].ProfileId)&&[SELECT COUNT() FROM PermissionSetAssignment WHERE AssigneeId=:id AND PermissionSetId IN :sources.permissionSets AND IsActive=true]==0))
+        if(found.isEmpty()||([SELECT COUNT() FROM PermissionSetAssignment WHERE AssigneeId=:id AND PermissionSetId IN :sources.permissionSets AND IsActive=true]==0
+            && [SELECT COUNT() FROM User WHERE Id=:id AND ProfileId IN :sources.profiles]==0))
             throw new OrgLoomNativeAccess.AccessDeniedException('Choose an active user with Org Loom access.');
         return found[0];
     }

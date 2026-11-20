@@ -5,6 +5,25 @@ const path=require('node:path');
 const {JSDOM}=require('jsdom');
 const shared=path.join(__dirname,'../vendor/upstream/packages/canvas/src/public/js');
 const noop=()=>{};
+test('the share dialog treats a malformed server role as data for visible and hidden recipients',async t=>{
+  const dom=new JSDOM('<body></body>',{url:'https://canvas.example',runScripts:'outside-only'});
+  t.after(()=>dom.window.close());
+  const w=dom.window;
+  w.eval(fs.readFileSync(path.join(shared,'canvas-share.js'),'utf8'));
+  const role='viewer"><i data-injected>bad</i>';
+  const directShares=[{name:'Visible user',sfUserId:'001',role},{name:'Unavailable user',grantId:'002',role}];
+  const ui=w.OrgLoom.canvasShare.mount({
+    canvasState:{},csrfFetch:async()=>Response.json({directShares}),escapeHtml:String,
+    showBulkToast:noop,showConfirmDialog:noop,_hasCap:()=>true,getWorkspacePlan:()=>'team',
+    refreshCapabilities:async()=>{},_invalidateShareCountForCanvas:noop,
+  });
+  ui.openCanvasEmailLinkModal('canvas','Fixture');
+  await new Promise(resolve=>setImmediate(resolve));
+  const roles=[...w.document.querySelectorAll('#cs-manage-list .cs-access-role')];
+  assert.deepEqual(roles.map(select=>select.value),['viewer','viewer']);
+  assert.deepEqual([...roles[1].options].map(option=>option.value),['viewer','none']);
+  assert.equal(w.document.querySelector('[data-injected]'),null);
+});
 for(const native of [false,true])test(`${native?'Native':'Hosted'} toolbar follows canvas roles and updates when switching canvases`,()=>{
   const dom=new JSDOM('<body><div id="subbar-clone-btns"></div><div id="subbar-records"></div></body>',{runScripts:'outside-only'});
   try{

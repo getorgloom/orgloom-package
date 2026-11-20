@@ -25,6 +25,76 @@
         }
         System.runAs(canvas){System.assertEquals(400,invoke('users',new Map<String,Object>{'search'=>'Directory'}).get('status'));}
     }
+    @IsTest static void directoriesAndAuditRespectSalesforceUserVisibility() {
+        User admin=actor('directoryadmin'),peer=actor('directorymember');
+        insert new List<User>{admin,peer};
+        OrgLoomAccessFixture.grant(admin,new Set<String>{'Admin'});
+        OrgLoomAccessFixture.grant(peer,new Set<String>{'Access'});
+        System.runAs(peer){
+            OrgLoomNativeActivity.record('canvas_shared','success',null,'Recipient '+peer.Id+'; access editor.');
+        }
+        System.runAs(admin){
+            Boolean visible=[SELECT COUNT() FROM User WHERE Id=:peer.Id WITH USER_MODE]==1;
+            for(String term:new List<String>{'',peer.Username}){
+                Set<Id> matches=search(term);
+                if(!visible || term!='')System.assertEquals(visible,matches.contains(peer.Id),'Feature directory: '+term);
+                Map<String,Object> response=(Map<String,Object>)JSON.deserializeUntyped(
+                    OrgLoomNativeActivity.invoke('users',JSON.serialize(new Map<String,Object>{'search'=>term})));
+                System.assertEquals(200,response.get('status'));
+                if(!visible || term!='')System.assertEquals(visible,JSON.serialize(response.get('data')).contains(peer.Username),'Activity directory: '+term);
+            }
+            Map<String,Object> target=new Map<String,Object>{'userId'=>peer.Id};
+            System.assertEquals(visible?200:400,invoke('features',target).get('status'));
+            target.put('capability','browse-records');target.put('enabled',true);
+            System.assertEquals(visible?200:400,invoke('grant',target).get('status'));
+            Map<String,Object> log=OrgLoomNativeActivity.listEvents(new Map<String,Object>());
+            Map<String,Object> event=(Map<String,Object>)((List<Object>)log.get('rows'))[0];
+            System.assertEquals(visible?peer.Id:null,event.get('userId'));
+            System.assertEquals(visible?peer.LastName:'Unavailable user',event.get('user'));
+            System.assertEquals('Recipient: '+(visible?peer.LastName:'Unavailable user')+'; access editor.',event.get('detail'));
+            Map<String,Object> filtered=(Map<String,Object>)JSON.deserializeUntyped(
+                OrgLoomNativeActivity.invoke('list',JSON.serialize(new Map<String,Object>{'userId'=>peer.Id})));
+            System.assertEquals(visible?200:400,filtered.get('status'));
+        }
+    }
+    @IsTest static void shareLabelsAndRevocationRespectDirectoryVisibility() {
+        User platformAdmin=new User(Id=UserInfo.getUserId());
+        User owner=actor('shareowner'),peer=actor('sharemember');
+        insert new List<User>{owner,peer};
+        OrgLoomAccessFixture.grant(owner,new Set<String>{'Access','share-canvas','open-saved-canvas','save-canvas'});
+        System.runAs(owner){
+            Map<String,Object> payload=new Map<String,Object>{'_meta'=>new Map<String,Object>{'savedFrom'=>UserInfo.getOrganizationId()},
+                'loadedRecords'=>new List<Object>(),'drafts'=>new List<Object>(),'associations'=>new List<Object>()};
+            Map<String,Object> created=(Map<String,Object>)OrgLoomNativeCanvases.handle('create',new Map<String,Object>{'name'=>'Directory fixture','payload'=>payload});
+            Id canvasId=(Id)created.get('id');
+            // Seed an existing share and lease, as if user visibility changed after sharing.
+            OrgLoomNativeGrant__c grant=new OrgLoomNativeGrant__c(Canvas__c=canvasId,Recipient__c=peer.Id,Key__c=canvasId+':'+peer.Id,Role__c='editor');
+            System.runAs(platformAdmin){
+                insert grant;
+                update new OrgLoomNativeCanvas__c(Id=canvasId,Holder__c=peer.Id);
+            }
+            Boolean visible=[SELECT COUNT() FROM User WHERE Id=:peer.Id WITH USER_MODE]==1;
+            Map<String,Object> body=new Map<String,Object>{'id'=>canvasId};
+            Map<String,Object> result=(Map<String,Object>)OrgLoomNativeCanvases.handle('shares',body);
+            Map<String,Object> share=(Map<String,Object>)((List<Object>)result.get('directShares'))[0];
+            System.assertEquals(visible?peer.Id:null,share.get('sfUserId'));
+            System.assertEquals(visible?peer.LastName:'Unavailable user',share.get('name'));
+            try{OrgLoomNativeCanvases.handle('open',body);System.assert(false);}
+            catch(OrgLoomNativeCanvases.CanvasException e){
+                System.assertEquals('OCCUPIED: '+(visible?peer.LastName:'Another user')+' currently has this canvas open.',e.getMessage());
+            }
+            System.runAs(platformAdmin){update new User(Id=peer.Id,IsActive=false);}
+            body.put('grantId',share.get('grantId'));body.put('role','none');
+            Map<String,Object> second=(Map<String,Object>)OrgLoomNativeCanvases.handle('create',new Map<String,Object>{'name'=>'Other canvas','payload'=>payload});
+            body.put('id',second.get('id'));
+            OrgLoomNativeCanvases.handle('grant',body);
+            System.runAs(platformAdmin){System.assertEquals(1,[SELECT COUNT() FROM OrgLoomNativeGrant__c WHERE Id=:grant.Id]);}
+            body.put('id',canvasId);
+            OrgLoomNativeCanvases.handle('grant',body);
+            System.runAs(platformAdmin){System.assertEquals(0,[SELECT COUNT() FROM OrgLoomNativeGrant__c WHERE Id=:grant.Id]);}
+            System.assertEquals(null,[SELECT Holder__c FROM OrgLoomNativeCanvas__c WHERE Id=:canvasId].Holder__c);
+        }
+    }
     @IsTest static void orgPoliciesCanBeManagedWithoutSelectingAUser() {
         User administrator=actor('policyadmin'),canvas=actor('policycanvas');insert new List<User>{administrator,canvas};
         OrgLoomAccessFixture.grant(administrator,new Set<String>{'Admin'});OrgLoomAccessFixture.grant(canvas,new Set<String>{'Access'});

@@ -3024,9 +3024,13 @@
 					canvasState.currentRecordRef &&
 					canvasState.currentRecordRef.loadedFromId
 				) {
-					const accessNotice = !recipientCanEdit
+					const accessNotice = !sharedRecordEditAccess(
+						shareRole,
+						canvasState.currentRecordRef,
+						_slotAssignmentState(canvasState.currentRecordRef),
+					)
 						? 'Read-only on this shared canvas.'
-						: shareRole === 'contributor'
+						: recipientCanEdit && shareRole === 'contributor'
 							? 'Your changes will be submitted to the canvas owner for review.'
 							: '';
 					if (accessNotice) {
@@ -5082,7 +5086,8 @@
 					const dAttr = disabled ? ' disabled' : '';
 					return '<select id="' + id + '" name="' + name + '"' + dAttr + '>' + opts + '</select>';
 				}
-				const maxlenAttr = f.length ? ' maxlength="' + f.length + '"' : '';
+				const maxlenAttr =
+					Number.isSafeInteger(f.length) && f.length > 0 ? ' maxlength="' + f.length + '"' : '';
 				switch (f.type) {
 					case 'boolean':
 						return (

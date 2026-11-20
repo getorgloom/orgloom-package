@@ -210,6 +210,8 @@
     if(p==='/api/sf/users/search'&&method==='GET')return call('shareUsers',Object.fromEntries(url.searchParams));
     if(p==='/api/migrate/match'&&method==='POST')return call('migrationMatch',body);
     const requestChange=/^\/api\/canvas\/([A-Za-z0-9]{15,18})\/request-change$/.exec(p);
+    const shareGrant=/^\/api\/canvas\/([A-Za-z0-9]{15,18})\/share-grants\/([A-Za-z0-9]{15,18})$/.exec(p);
+    if(shareGrant&&method==='DELETE')return canvasCall('grant',{id:shareGrant[1],grantId:shareGrant[2],role:'none'});
     if(requestChange&&method==='POST')return canvasCall('request',{...body,id:requestChange[1]});
     const sharing=/^\/api\/canvas\/([A-Za-z0-9]{15,18})\/(share-links|direct-share|slot-fill|direct-shares\/([A-Za-z0-9]{15,18}))$/.exec(p);
     if(sharing){

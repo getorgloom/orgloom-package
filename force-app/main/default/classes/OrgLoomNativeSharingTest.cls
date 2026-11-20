@@ -52,6 +52,81 @@
         }
         System.runAs(recipient){System.assertEquals(0,((List<Object>)run('list',new Map<String,Object>()).get('items')).size());}
     }
+    private static Map<String,Object> openSharedSession(User recipient,String access){
+        Map<String,Object> saved;
+        System.runAs(actor('nashown')){
+            saved=run('create',new Map<String,Object>{'name'=>'Session revocation','payload'=>snapshot()});
+            run('grant',new Map<String,Object>{'id'=>saved.get('id'),'recipientSfUserId'=>recipient.Id,'role'=>access});
+        }
+        Map<String,Object> opened;
+        System.runAs(recipient){
+            opened=run('open',new Map<String,Object>{'id'=>saved.get('id'),'takeover'=>true});
+        }
+        return opened;
+    }
+    private static void assertOpenPermissionDenied(String operation,Map<String,Object> body){
+        try{
+            run(operation,body);
+            System.assert(false,operation+' should require permission to open saved canvases.');
+        }catch(OrgLoomNativeAccess.AccessDeniedException e){
+            System.assert(e.getMessage().contains('Open saved canvases'),e.getMessage());
+        }
+    }
+    @IsTest static void disablingOpenPolicyStopsSharedEditorRenewalAndSave(){
+        User editor=actor('nashedit');
+        Map<String,Object> opened=openSharedSession(editor,'editor');
+        Id canvasId=(Id)(String)opened.get('id');
+        Datetime expiry=[SELECT Expires__c FROM OrgLoomNativeCanvas__c WHERE Id=:canvasId].Expires__c;
+        insert new OrgLoomNativePolicy__c(Capability__c='open-saved-canvas',Enabled__c=false);
+
+        Test.startTest();
+        System.runAs(editor){
+            Map<String,Object> body=new Map<String,Object>{'id'=>canvasId,'sessionToken'=>opened.get('sessionToken')};
+            assertOpenPermissionDenied('heartbeat',body);
+            body.put('expectedVersionId',opened.get('versionId'));
+            body.put('payload',opened.get('payload'));
+            assertOpenPermissionDenied('save',body);
+            body.put('record',((List<Object>)((Map<String,Object>)opened.get('payload')).get('drafts'))[0]);
+            assertOpenPermissionDenied('request',body);
+        }
+        Test.stopTest();
+        OrgLoomNativeCanvas__c canvas=[SELECT Expires__c,VersionId__c FROM OrgLoomNativeCanvas__c WHERE Id=:canvasId];
+        System.assertEquals(expiry,canvas.Expires__c,'A denied heartbeat must not renew the lease.');
+        System.assertEquals(opened.get('versionId'),canvas.VersionId__c,'A denied save must not publish a revision.');
+    }
+    @IsTest static void revokingIndividualOpenGrantStopsSharedContributorFill(){
+        User contributor=actor('nashcon');
+        User administrator=actor('nashedit');
+        OrgLoomAccessFixture.grant(administrator,new Set<String>{'Admin'});
+        Map<String,Object> opened=openSharedSession(contributor,'contributor');
+        Id canvasId=(Id)(String)opened.get('id');
+        System.runAs(administrator){OrgLoomFeatureAccess.setGrant(contributor.Id,'open-saved-canvas',false);}
+
+        Test.startTest();
+        System.runAs(contributor){
+            Map<String,Object> body=new Map<String,Object>{'id'=>canvasId,'sessionToken'=>opened.get('sessionToken'),
+                'expectedVersionId'=>opened.get('versionId'),'fills'=>new List<Object>{
+                    new Map<String,Object>{'slotId'=>1,'values'=>new Map<String,Object>{'Name'=>'Denied change'}}}};
+            assertOpenPermissionDenied('heartbeat',body);
+            assertOpenPermissionDenied('fill',body);
+            System.assertEquals(true,run('release',body).get('ok'));
+        }
+        Test.stopTest();
+        OrgLoomNativeCanvas__c canvas=[SELECT VersionId__c,Holder__c FROM OrgLoomNativeCanvas__c WHERE Id=:canvasId];
+        System.assertEquals(opened.get('versionId'),canvas.VersionId__c);
+        System.assertEquals(null,canvas.Holder__c,'The revoked contributor can still release their own lease.');
+    }
+    @IsTest static void ownerCanCreateAndSaveWithoutOpenPermission(){
+        insert new OrgLoomNativePolicy__c(Capability__c='open-saved-canvas',Enabled__c=false);
+        System.runAs(actor('nashown')){
+            Map<String,Object> saved=run('create',new Map<String,Object>{'name'=>'Owner session','payload'=>snapshot()});
+            Map<String,Object> body=new Map<String,Object>{'id'=>saved.get('id'),'sessionToken'=>saved.get('sessionToken'),
+                'expectedVersionId'=>saved.get('versionId'),'payload'=>snapshot()};
+            System.assertEquals(true,run('heartbeat',body).get('ok'));
+            System.assertNotEquals(saved.get('versionId'),run('save',body).get('versionId'));
+            assertOpenPermissionDenied('open',body);
+        }
+    }
     @IsTest static void sharingRequestsAndRevocation(){
         User owner=actor('nashown'),contributor=actor('nashcon');Map<String,Object> saved;
         System.runAs(owner){

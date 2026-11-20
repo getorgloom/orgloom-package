@@ -19,20 +19,39 @@ public without sharing class OrgLoomNativeCanvases {
         if(c.OwnerId!=UserInfo.getUserId())throw new CanvasException('Only the canvas owner can manage access.');
         if(op=='shares'){
             List<Object> shares=new List<Object>();
-            for(OrgLoomNativeGrant__c grant:[SELECT Recipient__c,Recipient__r.Name,Role__c FROM OrgLoomNativeGrant__c WHERE Canvas__c=:c.Id])shares.add(new Map<String,Object>{'sfUserId'=>grant.Recipient__c,'name'=>grant.Recipient__r.Name,'role'=>grant.Role__c});
+            List<OrgLoomNativeGrant__c> grants=[SELECT Id,Recipient__c,Role__c FROM OrgLoomNativeGrant__c WHERE Canvas__c=:c.Id];
+            Set<Id> recipientIds=new Set<Id>();
+            for(OrgLoomNativeGrant__c grant:grants)recipientIds.add(grant.Recipient__c);
+            Map<Id,User> visible=OrgLoomUserDirectory.visibleNames(recipientIds);
+            for(OrgLoomNativeGrant__c grant:grants){
+                User recipient=visible.get(grant.Recipient__c);
+                shares.add(new Map<String,Object>{'grantId'=>grant.Id,'sfUserId'=>recipient?.Id,
+                    'name'=>recipient==null?'Unavailable user':recipient.Name,'role'=>grant.Role__c});
+            }
             return new Map<String,Object>{'directShares'=>shares,'count'=>shares.size()};
         }
-        Id userId=(Id)(String)body.get('recipientSfUserId');String access=(String)body.get('role');
-        if(userId==c.OwnerId||!new Set<String>{'viewer','contributor','editor','none'}.contains(access))throw new CanvasException('Invalid recipient or role.');
-        List<User> recipients=[SELECT Id,Name FROM User WHERE Id=:userId AND IsActive=true AND UserType='Standard' WITH USER_MODE];
-        if(recipients.isEmpty())throw new CanvasException('Recipient is unavailable.');
-        if(access!='none'&&!canReceive(userId))throw new CanvasException('This user cannot receive shared canvases. Ask an administrator to grant Org Loom access and enable Receive shared canvases and Open saved canvases for the org and this user.');
-        String key=c.Id+':'+userId;
-        if(access=='none')delete [SELECT Id FROM OrgLoomNativeGrant__c WHERE Key__c=:key];
-        else upsert new OrgLoomNativeGrant__c(Key__c=key,Canvas__c=c.Id,Recipient__c=userId,Role__c=access) Key__c;
+        Id userId=(Id)(String)body.get('recipientSfUserId');
+        Id grantId=(Id)(String)body.get('grantId');
+        String access=(String)body.get('role'),recipientName;
+        if(access=='none'){
+            // Owners can remove an existing grant even after losing sight of its recipient.
+            List<OrgLoomNativeGrant__c> existing=grantId!=null
+                ? [SELECT Recipient__c FROM OrgLoomNativeGrant__c WHERE Canvas__c=:c.Id AND Id=:grantId]
+                : [SELECT Recipient__c FROM OrgLoomNativeGrant__c WHERE Canvas__c=:c.Id AND Recipient__c=:userId];
+            if(existing.isEmpty())return new Map<String,Object>{'ok'=>true};
+            userId=existing[0].Recipient__c;
+            delete existing;
+        }else{
+            if(grantId!=null||userId==c.OwnerId||!new Set<String>{'viewer','contributor','editor'}.contains(access))throw new CanvasException('Invalid recipient or role.');
+            List<User> recipients=[SELECT Id,Name FROM User WHERE Id=:userId AND IsActive=true AND UserType='Standard' WITH USER_MODE];
+            if(recipients.isEmpty())throw new CanvasException('Recipient is unavailable.');
+            if(!canReceive(userId))throw new CanvasException('This user cannot receive shared canvases. Ask an administrator to grant Org Loom access and enable Receive shared canvases and Open saved canvases for the org and this user.');
+            recipientName=recipients[0].Name;
+            upsert new OrgLoomNativeGrant__c(Key__c=c.Id+':'+userId,Canvas__c=c.Id,Recipient__c=userId,Role__c=access) Key__c;
+        }
         if(c.Holder__c==userId){c.SessionHash__c=null;c.Expires__c=null;c.Holder__c=null;update c;}
         OrgLoomNativeActivity.record('canvas_shared','success',c.Id,'Recipient '+userId+'; access '+access+'.');
-        return new Map<String,Object>{'ok'=>true,'recipient'=>new Map<String,Object>{'name'=>recipients[0].Name},'notificationMode'=>'saved-canvases'};
+        return new Map<String,Object>{'ok'=>true,'recipient'=>new Map<String,Object>{'name'=>recipientName},'notificationMode'=>'saved-canvases'};
     }
     private static Boolean canReceive(Id userId) {
         return eligibleRecipients(new Set<Id>{userId}).contains(userId);
@@ -74,7 +93,7 @@ public without sharing class OrgLoomNativeCanvases {
         return eligible;
     }
     private static String context(OrgLoomNativeCanvas__c c){return UserInfo.getOrganizationId()+':'+c.Id+':'+c.Revision__c;}
-    private static OrgLoomNativeCanvas__c locked(Id id){return [SELECT Id,OwnerId,Title__c,FileId__c,VersionId__c,Revision__c,Holder__c,Holder__r.Name,SessionHash__c,Expires__c FROM OrgLoomNativeCanvas__c WHERE Id=:id LIMIT 1 FOR UPDATE];}
+    private static OrgLoomNativeCanvas__c locked(Id id){return [SELECT Id,OwnerId,Title__c,FileId__c,VersionId__c,Revision__c,Holder__c,SessionHash__c,Expires__c FROM OrgLoomNativeCanvas__c WHERE Id=:id LIMIT 1 FOR UPDATE];}
     private static String role(OrgLoomNativeCanvas__c c) {
         if(c.OwnerId==UserInfo.getUserId())return 'owner';
         List<OrgLoomNativeGrant__c> grants=[SELECT Role__c FROM OrgLoomNativeGrant__c WHERE Canvas__c=:c.Id AND Recipient__c=:UserInfo.getUserId() LIMIT 1];
@@ -89,7 +108,8 @@ public without sharing class OrgLoomNativeCanvases {
         Boolean same=existing!=null&&c.Holder__c==UserInfo.getUserId()&&c.SessionHash__c==digest(existing);
         if(!same&&c.Expires__c!=null&&c.Expires__c>System.now()&&takeover!=true){
             if(c.Holder__c==UserInfo.getUserId())throw new CanvasException('OCCUPIED_SELF: You already have this canvas open in another tab or window.');
-            throw new CanvasException('OCCUPIED: '+c.Holder__r.Name+' currently has this canvas open.');
+            User holder=OrgLoomUserDirectory.visibleNames(new Set<Id>{c.Holder__c}).get(c.Holder__c);
+            throw new CanvasException('OCCUPIED: '+(holder==null?'Another user':holder.Name)+' currently has this canvas open.');
         }
         String token=same?existing:EncodingUtil.convertToHex(Crypto.generateAesKey(256));
         c.Holder__c=UserInfo.getUserId();c.SessionHash__c=digest(token);c.Expires__c=System.now().addMinutes(2);update c;return token;
@@ -97,6 +117,9 @@ public without sharing class OrgLoomNativeCanvases {
     public static void requireSession(Id canvasId,String token,Boolean uploading) {
         OrgLoomNativeAccess.requireAccess();OrgLoomNativeCanvas__c c=locked(canvasId);String access=role(c);
         if(access=='viewer'||uploading&&access!='owner')throw new CanvasException('Only the canvas owner can upload its changes.');
+        // A shared lease requires continuing permission to open the canvas. Owners
+        // can also hold a lease obtained by creating a canvas with save permission.
+        if(access!='owner')OrgLoomNativeAccess.requireCapability('open-saved-canvas');
         if(c.Holder__c!=UserInfo.getUserId()||c.SessionHash__c!=digest(token)||c.Expires__c==null||c.Expires__c<=System.now())throw new CanvasException('SESSION_ENDED: Another session took over, or this session expired. Reopen the canvas.');
     }
     public static void requireLocalTools(Id canvasId,String token) {

@@ -45,6 +45,13 @@ function harness(options={}) {
   return {window,calls,timers,overlays,events,document:context.document,tick:ms=>{now+=ms;},fetch:(url,method='GET',body)=>window.fetch(url,{method,body:body&&JSON.stringify(body)})};
 }
 
+test('a hidden recipient can be removed by grant ID without sending a user ID',async()=>{
+  const h=harness(),id='a00123456789012',grantId='a01123456789012';
+  const result=await h.fetch('/api/canvas/'+id+'/share-grants/'+grantId,'DELETE');
+  assert.equal(result.status,200);
+  assert.deepEqual(h.calls.find(c=>c.op==='canvas:grant').body,{id,grantId,role:'none'});
+});
+
 test('visible sessions check every five seconds without saving or checkpointing',async()=>{
   const h=harness();await h.fetch('/api/canvas/a00123456789012');
   h.calls.length=0;
