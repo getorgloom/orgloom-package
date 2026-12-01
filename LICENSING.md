@@ -1,15 +1,14 @@
 # Source licensing
 
-The proprietary Salesforce-native implementation is published for inspection with all rights reserved, subject to the exceptions in [LICENSE](LICENSE). It is not offered under an open-source license. Publishing the source does not grant permission to deploy or operate it. Customer use of the installed managed package requires separate authorization under an applicable license agreement; this repository does not itself supply that agreement.
+Org Loom's Salesforce-native implementation is open source under the [Apache License 2.0](LICENSE). This includes the native Apex, Lightning/Visualforce UI, adapters, Org Loom encryption service code, and retained Org Loom compatibility code.
 
-The package-specific LICENSE accompanies this directory when published as the root of `orgloom-package`. In the canonical monorepo, do not interpret the repository-root license as a new grant covering this directory's proprietary native implementation.
+The package-specific LICENSE accompanies this directory when published as the root of `orgloom-package`. The license permits use, modification, and redistribution, including commercial use, subject to its terms. It does not grant Salesforce subscriptions or permissions, or permission to use Org Loom trademarks beyond the uses allowed by the license.
 
-Existing component licenses and earlier grants remain applicable:
+Component licenses and notices remain applicable:
 
-- Shared canvas: [vendor/upstream/packages/canvas/LICENSE](vendor/upstream/packages/canvas/LICENSE).
+- Shared canvas: [vendor/upstream/packages/canvas/LICENSE](vendor/upstream/packages/canvas/LICENSE), Apache License 2.0.
 - Cytoscape: [vendor/libraries/cytoscape/LICENSE](vendor/libraries/cytoscape/LICENSE).
 - Cytoscape node HTML labels: [vendor/libraries/cytoscape-node-html-label/LICENSE](vendor/libraries/cytoscape-node-html-label/LICENSE).
-- Reused encryption service source: `vendor/key-service/`, including portions reused in native Apex classes.
-- Retained released metadata and code: `compatibility/force-app/`; their existing license grants remain applicable.
+- Other third-party dependencies retain their own licenses and notices.
 
-The all-rights-reserved notice does not retroactively restrict previously licensed versions or portions, or replace third-party license terms. New proprietary additions do not grant permission to operate the complete native application merely because some of its components have separate licenses.
+This license change applies to this revision and subsequent releases carrying it. It does not revoke existing grants for previously released versions or replace third-party license terms.

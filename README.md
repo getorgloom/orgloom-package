@@ -4,7 +4,7 @@ The canonical development source is `orgloom-package/` in the main Org Loom repo
 
 A Salesforce-hosted build. The hosted app and VS Code extension are unchanged. The managed release is composed as the next version of the existing `orgloom` package; see [PACKAGING.md](PACKAGING.md). This is not an AppExchange review approval or a claim of feature parity.
 
-**Source published for inspection.** The proprietary native code is all rights reserved; publication does not grant permission to deploy or operate Org Loom. Use of the managed package requires separate authorization under an applicable license agreement. See [LICENSE](LICENSE) and [component licensing](LICENSING.md).
+**Open source.** The Salesforce-native implementation is licensed under the Apache License 2.0. You may use, build, deploy, modify, and redistribute it subject to that license. Salesforce permissions and platform licensing still apply. See [LICENSE](LICENSE) and [component licensing](LICENSING.md).
 
 ## Architecture
 
@@ -82,7 +82,7 @@ The build verifies original canvas and key-service hashes and packages the share
 - A second browser tab displayed the takeover confirmation, restored the saved draft after acceptance, and caused the old tab to display the ended-session overlay. The disposable saved canvas remains available for review; no business records were uploaded in this smoke test.
 - Apex fixtures roll back. Live browser verification uses only disposable test data. This is not a complete permissions matrix, packaging test or security audit.
 
-The imported canvas retains its PolyForm Internal Use license in `vendor/upstream/packages/canvas/LICENSE`.
+The imported canvas retains its Apache License 2.0 in `vendor/upstream/packages/canvas/LICENSE`.
 
 ## Administrative activity
 
